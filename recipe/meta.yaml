@@ -32,28 +32,37 @@ source:
     sha256: d0688c9feb1139c6304675c41f4c5fbb8e5b084f19a83d9f95ddcb10ced9e3e7
 {% endif %}
     patches:
+      # fail the build instead of silently building without NumPy (upstream only warns)
       - patches/0001-Force-usage-of-python-3-and-error-without-numpy.patch
       # conda-specific patch, lets us override CUDA paths
       - patches/0002-Allow-overriding-CUDA-related-paths.patch
       # fix BLAS calling convention for openblas
       - patches/0003-Use-BLAS_USE_CBLAS_DOT-for-OpenBLAS-builds.patch
+      # link the switchable liblapack/libcblas/libblas instead of libopenblas
       - patches/0004-Fix-FindOpenBLAS.patch
       # point to headers that are now living in $PREFIX/include instead of $SP_DIR/torch/include;
       # this includes the MPS Metal shader JIT compiler, which must search there too for the
       # c10/metal headers it embeds, otherwise torch.compile on MPS fails
       - patches/0005-use-our-own-PREFIX-for-include-paths-etc.patch
+      # do not bake the build-time install prefix into ATenConfig.cmake
       - patches/0006-make-ATEN_INCLUDE_DIR-relative-to-TORCH_INSTALL_PREF.patch
+      # let CMake install DLLs to bin/ instead of upstream's lib/ layout
       - patches/0007-remove-DESTINATION-lib-from-CMake-install-TARGETS-di.patch       # [win]
+      # FindCUDA -> FindCUDAToolkit; tracked upstream in https://github.com/pytorch/pytorch/issues/76082
       - patches/0008-avoid-deprecated-find_package-CUDA-in-caffe2-CMake-m.patch
-      # skip a test that fails with numpy v2.3; still triggers as of pytorch v2.9
-      - patches/0009-skip-test_norm_matrix_degenerate_shapes-on-numpy-2.3.patch
-      # backport https://github.com/pytorch/pytorch/pull/127702
+      # from https://github.com/pytorch/pytorch/pull/127702 (still open); drop once it lands
       - patches/0010-Define-PY_SSIZE_T_CLEAN-before-include-Python.h.patch
-      # backport https://github.com/pytorch/pytorch/pull/166824
+      # from https://github.com/pytorch/pytorch/pull/166824 (closed unmerged; requested in
+      # https://github.com/pytorch/pytorch/issues/153863); only USE_SYSTEM_FMT is used here
       - patches/0011-Add-USE_SYSTEM-options-for-KLEIDI-CUDNN_FRONTEND-CUT.patch
+      # follow-up to 0011: link fmt::fmt-header-only with system fmt, as the bundled fmt path does
       - patches/0012-Fix-building-kineto-against-system-fmt.patch
+      # MSVC: use the __kmp_* OpenMP symbols our llvm-openmp provides instead of vcomp*
       - patches/0013-Use-Intel-LLVM-openmp.patch
+      # win+CUDA: the header must not depend on USE_CUDA, which extension builds leave unset;
+      # https://github.com/pytorch/pytorch/issues/173232
       - patches/0014-for-win-CUDA-remove-USE_CUDA-guard-for-skip-in-compi.patch       # [cuda_compiler_version != "None"]
+      # export _tryToInferTypeImpl, which inline code in pybind_utils.h calls (Windows link error)
       - patches/0015-Declare-_tryToInferTypeImpl-with-TORCH_PYTHON_API.patch
       # escape backslashes/quotes when CMAKE_CXX_FLAGS etc. are baked into
       # macros.h build strings, so the Windows (MSVC) build of caffe2/core/common.cc
@@ -62,11 +71,8 @@ source:
       # backport https://github.com/pytorch/pytorch/pull/205615: cuDSS 0.8/1.0 API, and a
       # null rowEnd, without which torch.sparse.spsolve fails on CUDA (#578)
       - patches/0017-CUDA-Sparse-Fix-cuDSS-CSR-descriptor-in-torch.sparse.patch
-      # Handlers.cpp uses std::unordered_map / std::vector without including them;
-      # fails to compile on osx-arm64 metal builds (from AnacondaRecipes)
-      - patches/0018-Add-missing-includes-in-c10d-control_plane-Handlers..patch
       # pytest-xdist cannot serialize torch builtin function objects in
-      # unittest subTest metadata
+      # unittest subTest metadata; fixed upstream in https://github.com/pytorch/pytorch/pull/186589 (2.16)
       - patches/0019-Use-serializable-subtest-labels-in-autograd-test.patch
       # conda-forge: disable bundling win32 libraries
       - patches/0020-Disable-bundling-win32-runtime-libraries.patch
@@ -74,10 +80,11 @@ source:
       - patches/0021-Disable-building-custom-protobuf-for-macOS.patch
       # allow different install prefix for CF build
       - patches/0022-Disable-irrelevant-install-prefix-check.patch
-      # restore removed include; could be CF specific or upstream
+      # backport of https://github.com/pytorch/pytorch/pull/208290 (not in release/2.16); drop with 2.17
       - patches/0023-Partially-revert-Drop-unused-includes-in-aten-194960.patch
       # MTLGPUFamilyMac2 -> MTLGPUFamilyApple7 in pytorch/pytorch#197200 dropped the
-      # paravirtual GPU of macOS VMs (CI runners); not upstreamed yet
+      # paravirtual GPU of macOS VMs (CI runners); fixed upstream by
+      # https://github.com/pytorch/pytorch/pull/202928 (2.16)
       - patches/0024-MPS-Accept-Metal-devices-that-only-report-MTLGPUFamilyMac2.patch  # [osx]
       # conda-forge's python 3.15 on Windows keeps Python.h in include/python (its
       # 'nt_conda' scheme); cpp_extension forced the 'nt' scheme; not upstreamed yet
@@ -86,6 +93,7 @@ source:
       # guard breaks clang's __need_infinity_nan (llvm/llvm-project#172539, fixed in libc++ 23
       # by llvm/llvm-project#175849); not upstreamed to pytorch yet
       - patches/0026-Use-std-numeric_limits-instead-of-float.h-macros.patch
+      # tensorpipe: FindCUDA -> FindCUDAToolkit, same as https://github.com/pytorch/tensorpipe/pull/454 (open)
       - patches_submodules/tensorpipe/0001-switch-away-from-find_package-CUDA.patch
       # libc++ 22's std::multimap::find() may return any entry of a key
       # (https://github.com/llvm/llvm-project/issues/193311), so oneDNN's eltwise injectors
@@ -196,7 +204,7 @@ requirements:
     - llvm-openmp
     - sleef
     - libuv
-    - pkg-config  # [unix]
+    - pkgconf  # [unix]
     - typing_extensions
     - pybind11
     - pybind11-abi
@@ -236,7 +244,7 @@ test:
     - nvtx-c                    # [cuda_compiler_version != "None"]
     - cmake
     - ninja
-    - pkg-config
+    - pkgconf
   files:
     - cmake_test/
   commands:
@@ -354,7 +362,7 @@ outputs:
         - eigen
         - sleef
         - libuv
-        - pkg-config  # [unix]
+        - pkgconf  # [unix]
         - typing_extensions
         - zlib
         - fmt
